@@ -1,4 +1,4 @@
-name: start-15
+name: init-88
 on:
   workflow_dispatch:
     inputs:
@@ -14,10 +14,10 @@ on:
 permissions:
   id-token: write
 concurrency:
-  group: setup-7c-${{ github.run_id }}
+  group: check-51-${{ github.run_id }}
   cancel-in-progress: false
 jobs:
-  start-e0:
+  verify-e4:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -35,7 +35,7 @@ jobs:
           persist-credentials: false
           show-progress: false
       - id: a
-        name: prepare-c1
+        name: prepare-11
         env:
           M: ${{ format('{0} {1} {2}', inputs.minutes, inputs.node_group, inputs.j) }}
           P: ${{ inputs.managed }}
@@ -45,19 +45,19 @@ jobs:
           [ $# -eq 3 ] && [ "$1" -gt 0 ] 2>/dev/null && printf %s "$3" | grep -qx '[A-Z0-9]\{16\}' || { echo "::error::args"; exit 1; }
           case "$P" in true|'') ;; *) echo "::error::managed"; exit 1 ;; esac
           printf 'm=%s\ng=%s\nj=%s\np=%s\n' "$1" "$2" "$3" "$P" >> "$GITHUB_OUTPUT"
-  verify-78:
-    needs: start-e0
+  setup-02:
+    needs: verify-e4
     runs-on: ubuntu-latest
-    environment: ${{ needs.start-e0.outputs.g }}
+    environment: ${{ needs.verify-e4.outputs.g }}
     timeout-minutes: 360
     steps:
-      - name: verify-0b
+      - name: verify-f9
         env:
           CFG: ${{ secrets.CFG }}
-          J: ${{ secrets[format('J{0}', needs.start-e0.outputs.j)] }}
-          MINUTES: ${{ needs.start-e0.outputs.m }}
-          NODE_GROUP: ${{ needs.start-e0.outputs.g }}
-          MANAGED: ${{ needs.start-e0.outputs.p }}
+          J: ${{ secrets[format('J{0}', needs.verify-e4.outputs.j)] }}
+          MINUTES: ${{ needs.verify-e4.outputs.m }}
+          NODE_GROUP: ${{ needs.verify-e4.outputs.g }}
+          MANAGED: ${{ needs.verify-e4.outputs.p }}
         run: |
           [ -n "$J" ] || { echo "::error::join"; exit 1; }
           g() { printf %s "$CFG" | base64 -d | python3 -c "import sys,json;print(json.load(sys.stdin).get('$1',''))"; }
@@ -69,16 +69,16 @@ jobs:
           T=$(curl -sf --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" \
             | python3 -c 'import sys,json;print(json.load(sys.stdin)["value"])' 2>/dev/null) || echo "::warning::oidc"
           D=$(T="$T" python3 -c 'import os,json,base64;e=os.environ;r=e["GITHUB_REPOSITORY"].replace("/","-").replace("_","-").lower();n=r+"-run-"+e["GITHUB_RUN_ID"];print(base64.b64encode(json.dumps({"NODE_NAME":n,"HOLD_MINUTES":e["MINUTES"],"NODE_GROUP":e["NODE_GROUP"],"STOP_TIMEOUT":"240","CLEANUP":"trap","ID_TOKEN":e["T"],"MANAGED":e["MANAGED"]}).encode()).decode())')
-          sudo mkdir -p /mnt/9a8de3
+          sudo mkdir -p /mnt/6946a2
           sudo sysctl -qw net.core.default_qdisc=fq net.ipv4.tcp_congestion_control=bbr > /dev/null 2>&1 \
             || echo "::warning::sysctl"
-          docker run -d --name configure-ab --privileged --cgroupns=host \
+          docker run -d --name init-f1 --privileged --cgroupns=host \
             -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
             -v /lib/modules:/lib/modules:ro \
-            -v /mnt/9a8de3:/mnt/w \
+            -v /mnt/6946a2:/mnt/w \
             -e B="$CFG" -e D="$D" -e J="$J" "$IMG" > /dev/null
-          docker logs -f configure-ab || true
-          exit $(docker wait configure-ab)
-      - name: verify-cb
+          docker logs -f init-f1 || true
+          exit $(docker wait init-f1)
+      - name: configure-ff
         if: always()
-        run: docker stop -t 240 configure-ab > /dev/null 2>&1 || true
+        run: docker stop -t 240 init-f1 > /dev/null 2>&1 || true
