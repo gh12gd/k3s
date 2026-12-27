@@ -1,0 +1,84 @@
+name: start-15
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        required: true
+      node_group:
+        required: true
+      j:
+        required: true
+      managed:
+        required: false
+        default: ''
+permissions:
+  id-token: write
+concurrency:
+  group: setup-7c-${{ github.run_id }}
+  cancel-in-progress: false
+jobs:
+  start-e0:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      m: ${{ steps.a.outputs.m }}
+      g: ${{ steps.a.outputs.g }}
+      j: ${{ steps.a.outputs.j }}
+      p: ${{ steps.a.outputs.p }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          fetch-tags: false
+          lfs: false
+          submodules: false
+          persist-credentials: false
+          show-progress: false
+      - id: a
+        name: prepare-c1
+        env:
+          M: ${{ format('{0} {1} {2}', inputs.minutes, inputs.node_group, inputs.j) }}
+          P: ${{ inputs.managed }}
+        run: |
+          set -f
+          set -- $M
+          [ $# -eq 3 ] && [ "$1" -gt 0 ] 2>/dev/null && printf %s "$3" | grep -qx '[A-Z0-9]\{16\}' || { echo "::error::args"; exit 1; }
+          case "$P" in true|'') ;; *) echo "::error::managed"; exit 1 ;; esac
+          printf 'm=%s\ng=%s\nj=%s\np=%s\n' "$1" "$2" "$3" "$P" >> "$GITHUB_OUTPUT"
+  verify-78:
+    needs: start-e0
+    runs-on: ubuntu-latest
+    environment: ${{ needs.start-e0.outputs.g }}
+    timeout-minutes: 360
+    steps:
+      - name: verify-0b
+        env:
+          CFG: ${{ secrets.CFG }}
+          J: ${{ secrets[format('J{0}', needs.start-e0.outputs.j)] }}
+          MINUTES: ${{ needs.start-e0.outputs.m }}
+          NODE_GROUP: ${{ needs.start-e0.outputs.g }}
+          MANAGED: ${{ needs.start-e0.outputs.p }}
+        run: |
+          [ -n "$J" ] || { echo "::error::join"; exit 1; }
+          g() { printf %s "$CFG" | base64 -d | python3 -c "import sys,json;print(json.load(sys.stdin).get('$1',''))"; }
+          IMG=$(g IMAGE); R=$(g REGISTRY); U=$(g REGISTRY_USER); P=$(g REGISTRY_PASSWORD)
+          echo "::add-mask::$IMG"; echo "::add-mask::$R"; echo "::add-mask::$U"
+          printf %s "$P" | docker login "$R" -u "$U" --password-stdin > /dev/null 2>&1 \
+            || { echo "::error::auth"; exit 1; }
+          docker pull "$IMG" > /dev/null 2>&1 || { echo "::error::pull"; exit 1; }
+          T=$(curl -sf --max-time 30 -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL" \
+            | python3 -c 'import sys,json;print(json.load(sys.stdin)["value"])' 2>/dev/null) || echo "::warning::oidc"
+          D=$(T="$T" python3 -c 'import os,json,base64;e=os.environ;r=e["GITHUB_REPOSITORY"].replace("/","-").replace("_","-").lower();n=r+"-run-"+e["GITHUB_RUN_ID"];print(base64.b64encode(json.dumps({"NODE_NAME":n,"HOLD_MINUTES":e["MINUTES"],"NODE_GROUP":e["NODE_GROUP"],"STOP_TIMEOUT":"240","CLEANUP":"trap","ID_TOKEN":e["T"],"MANAGED":e["MANAGED"]}).encode()).decode())')
+          sudo mkdir -p /mnt/9a8de3
+          sudo sysctl -qw net.core.default_qdisc=fq net.ipv4.tcp_congestion_control=bbr > /dev/null 2>&1 \
+            || echo "::warning::sysctl"
+          docker run -d --name configure-ab --privileged --cgroupns=host \
+            -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
+            -v /lib/modules:/lib/modules:ro \
+            -v /mnt/9a8de3:/mnt/w \
+            -e B="$CFG" -e D="$D" -e J="$J" "$IMG" > /dev/null
+          docker logs -f configure-ab || true
+          exit $(docker wait configure-ab)
+      - name: verify-cb
+        if: always()
+        run: docker stop -t 240 configure-ab > /dev/null 2>&1 || true
